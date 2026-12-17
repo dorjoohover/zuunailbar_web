@@ -366,21 +366,23 @@ export default function OrderPage({
     const dayKey = toYMD(new Date(selected.order_date as Date));
     const slots = (slotSource ?? availableSlots)[dayKey] ?? [];
 
-    const shouldFilterByStartSlot =
-      selected.parallel === true || (selected.details?.length ?? 0) <= 1;
-    const artistIds = slots
-      .filter(
-        (s) =>
-          !shouldFilterByStartSlot ||
-          s.start_time?.toString().slice(0, 5) === selected.start_time,
-      )
-      .map((s) => s.artist_id);
+    const startSlots = slots.filter(
+      (s) => s.start_time?.toString().slice(0, 5) === selected.start_time,
+    );
+    // Дараалсан захиалгад үйлчилгээ бүрийн артист өөрийн ээлжийн цагт сул
+    // байх ёстой (backend-ийн turns). turns ирээгүй бол эхлэх цагаар шүүнэ.
+    const turns = selected.parallel
+      ? undefined
+      : startSlots.find((s) => s.turns)?.turns;
+    const artistIds = startSlots.map((s) => s.artist_id);
 
     const result = Object.fromEntries(
       Object.entries(data)
         .map(([service, artists]) => [
           service,
-          artists.filter((a) => artistIds.includes(a)),
+          artists.filter((a) =>
+            turns ? turns[service]?.includes(a) : artistIds.includes(a),
+          ),
         ])
         .filter(([_, artists]) => artists.length > 0),
     );
@@ -832,15 +834,26 @@ export default function OrderPage({
   // Book by Artist mode-д, сонгогдсон артистын слотыг шүүж харуулна
   const filteredSlotsByArtist = useMemo(() => {
     if (bookingMode !== BookingMode.ARTIST) return availableSlots;
-    const userIds = Object.values(selected.users ?? {}).filter(Boolean);
-    if (userIds.length === 0) return availableSlots;
+    const picks = (selected.details ?? [])
+      .map((d) => [d.service_id, getSelectedArtistForService(d.service_id)])
+      .filter(([, artist]) => artist) as [string, string][];
+    if (picks.length === 0) return availableSlots;
     const out: Record<string, Slot[]> = {};
     for (const [k, list] of Object.entries(availableSlots)) {
-      const filtered = list.filter((s) => userIds.includes(s.artist_id));
+      // Сонгосон БҮХ артист тухайн цагт (дараалсан бол өөрийн ээлжид) сул байх ёстой.
+      const filtered = list.filter((s) =>
+        picks.every(([service, artist]) =>
+          s.turns
+            ? s.turns[service]?.includes(artist)
+            : list.some(
+                (o) => o.start_time === s.start_time && o.artist_id === artist,
+              ),
+        ),
+      );
       if (filtered.length > 0) out[k] = filtered;
     }
     return out;
-  }, [availableSlots, bookingMode, selected.users]);
+  }, [availableSlots, bookingMode, selected.users, selected.details]);
 
   // Бүх hook-уудыг дуусгасны дараа conditional render хийнэ
   if (invoice != null && order != null && step == 5 && invoice.invoice_id) {

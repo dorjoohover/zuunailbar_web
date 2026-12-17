@@ -5,6 +5,8 @@ export interface Slot {
   start_time: Date;
   end_time: Date;
   key: string;
+  /** Дараалсан захиалга: service_id → ээлжийн цагтаа сул артистууд (backend) */
+  turns?: Record<string, string[]>;
 }
 export interface ISlot {
   id?: string;
